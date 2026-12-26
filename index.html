@@ -1,0 +1,89 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>انتخاب استراتژی تیمی</title>
+<style>
+@font-face{font-family:M;src:url(fonts/Meem-Regular.ttf)}@font-face{font-family:M;font-weight:700;src:url(fonts/Meem-Bold.ttf)}@font-face{font-family:M;font-weight:900;src:url(fonts/Meem-Black.ttf)}
+*{box-sizing:border-box;font-family:M,Tahoma}body{margin:0;background:#F1F3F8;color:#14161B;line-height:1.8}main{max-width:520px;margin:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+h1{font-size:22px;margin:4px;text-align:center;font-weight:900}.c{background:#fff;border-radius:20px;padding:12px 16px}.hero{background:radial-gradient(circle,#3D97EA,#0058D3);color:#fff;text-align:center}
+b{color:#0062DB}.hero b{color:#fff}small{color:#667;display:block}button,input,textarea{font-size:16px;border-radius:40px;border:1.5px solid #9db8e0;padding:9px 14px;background:#fff;width:100%}textarea{border-radius:14px}
+button{cursor:pointer}button.p,button.on{background:#1466F5;color:#fff;border-color:#1466F5}.r{display:flex;gap:6px;margin:6px 0}
+.bar{height:8px;background:#E3EEFD;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:#1466F5}@media print{.no{display:none}}
+</style><main id="app"></main>
+<script src="data.js"></script>
+<script>
+// این دو مقدار را از Supabase کپی کن
+const URL_='https://YOUR-PROJECT.supabase.co', KEY='YOUR-ANON-KEY';
+
+const fa=n=>Number(n).toLocaleString('fa-IR',{maximumFractionDigits:1});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let ls={};try{ls=localStorage}catch(e){}
+const tok=ls.tok||(ls.tok=crypto.randomUUID());
+let code=ls.code||'',pin=ls.pin||'',S,sig,draft={},view='live',busy;
+const $=id=>document.getElementById(id);
+const ERR={BADCODE:'کد تیم درست نیست.',BADPIN:'رمز مدیر درست نیست.',FULL:'ظرفیت رأی‌دهندگان پر شده است.',CLOSED:'رأی‌گیری این پرسش بسته شده است.'};
+
+async function api(act='state',data={}){
+  const r=await fetch(URL_+'/rest/v1/rpc/api',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+KEY,'Content-Type':'application/json'},body:JSON.stringify({code,tok,act,data,pin})});
+  const j=await r.json();if(!r.ok)throw Error(j.message);return j;
+}
+async function run(act,data){
+  try{const n=await api(act,data);const s=JSON.stringify([n,view]);
+    if(!S||n.cur!==S.cur)draft=n.mine||{};S=n;
+    const typing=/INPUT|TEXTAREA/.test(document.activeElement.tagName);
+    if(act||(s!==sig&&!typing)){sig=s;render()}return true}
+  catch(e){if(act||!S)alert(ERR[e.message]||'ارتباط برقرار نشد. اینترنت و تنظیمات را بررسی کن.');return false}
+}
+function login(){
+  $('app').innerHTML=`<div class="c hero"><h1>کدام استراتژی‌ها برای ماست؟</h1>رأی‌گیری ناشناس تیمی</div>
+  <div class="c"><input id="code" placeholder="کد تیم"><p><input id="pin" type="password" placeholder="رمز مدیر (فقط مدیر)"></p><button class="p" onclick="enter()">ورود</button></div>`;
+}
+async function enter(){code=$('code').value.trim();pin=$('pin').value.trim();S=null;if(await run()){ls.code=code;ls.pin=pin;render()}}
+const set=d=>run('set',d);
+function choose(k,v){draft[k]=v;draft.note=$('note').value;draft.saved=false;render()}
+async function vote(){const d={q:S.cur,need:draft.need,can:draft.can,note:$('note').value};draft.note=d.note;if(await run('vote',d)){draft.saved=true;render()}}
+
+function verdict(r){
+  if(!r)return['بدون نتیجه',0];
+  if(r.u/r.n>=.4)return['مردد؛ نیاز به گفت‌وگو',2];
+  const need=r.need,can=r.can;
+  if(need>=1.5&&need+can>=3)return['استراتژی برتر',4];
+  if(need>=1.25&&can<1)return['فعلاً وقتش نیست',1];
+  if(need+can>=2.25)return['نامزد',3];
+  return['رد شد',0];
+}
+function card(q){
+  const r=S.res[q],d=D[q-1];if(!r)return`<div class="c"><b>${fa(q)}. ${d[2]}</b><small>کمتر از ۳ رأی؛ نتیجه نمایش داده نمی‌شود.</small></div>`;
+  const p=r.yes/r.n*100,split=r.yes&&r.no&&Math.min(r.yes,r.no)/r.n>=.35;
+  return`<div class="c"><b>${fa(q)}. ${d[2]}</b> · ${verdict(r)[0]}${d[5]=='r'?' · ⚠️ با احتیاط':''}
+  <small>${d[3]}</small><div class="bar"><i style="width:${p}%"></i></div>
+  <small>موافق ${fa(r.yes)} نفر (${fa(p)}٪) · مخالف ${fa(r.no)} · نمی‌دانم ${fa(r.u)}${split?' · اختلاف نظر جدی':''}</small>
+  ${r.notes.length?`<details><summary>نکته‌های ناشناس</summary>${r.notes.map(n=>`<p>• ${esc(n)}</p>`).join('')}</details>`:''}
+  ${S.admin?`<div class="r no">${['اصلی','مکمل'].map(t=>`<button class="${S.picks[q]==t?'on':''}" onclick="pick(${q},'${t}')">${t}</button>`).join('')}</div>`:''}</div>`;
+}
+function pick(q,t){const p={...S.picks};if(p[q]==t)delete p[q];else{if(t=='اصلی')for(const k in p)if(p[k]==t)p[k]='مکمل';p[q]=t}set({picks:p})}
+function summary(){
+  const P=S.picks,ids=Object.keys(P).sort((a,b)=>(P[b]=='اصلی')-(P[a]=='اصلی'));
+  const bad=[[1,2],[3,18],[5,8],[37,38]].filter(([a,b])=>P[a]&&P[b]).map(([a,b])=>`${D[a-1][2]} با ${D[b-1][2]}`);
+  const list=Object.keys(S.res).sort((a,b)=>verdict(S.res[b])[1]-verdict(S.res[a])[1]||S.res[b].yes/S.res[b].n-S.res[a].yes/S.res[a].n);
+  return`<div class="c hero"><b>تصمیم تیم</b>${ids.map(q=>`<div>${P[q]}: ${D[q-1][2]}</div>`).join('')||'<div>هنوز انتخابی ثبت نشده</div>'}</div>
+  ${bad.length?`<div class="c">⚠️ ناسازگاری: ${bad.join('، ')}</div>`:''}${ids.length>5?'<div class="c">⚠️ بیش از ۵ استراتژی، تمرکز تیم را کم می‌کند.</div>':''}
+  <div class="c"><b>برنامهٔ ۹۰ روزه</b>${S.admin?`<textarea id="plan" rows="6" placeholder="هر خط: اقدام، مسئول، مهلت، سنجه">${esc(S.plan)}</textarea><button class="no" onclick="set({plan:$('plan').value})">ذخیره</button>`:`<p style="white-space:pre-wrap">${esc(S.plan)}</p>`}</div>
+  ${list.map(card).join('')}<button class="p no" onclick="print()">چاپ / ذخیرهٔ PDF</button>`;
+}
+function live(){
+  const q=S.cur;
+  if(q==0)return`<div class="c hero"><h1>منتظر شروع جلسه</h1>${fa(S.size)} عضو · رأی‌ها بدون نام ثبت می‌شوند</div>${S.admin?'<button class="p" onclick="set({cur:1,show:false})">شروع پرسش اول</button>':''}`;
+  if(q>40)return summary();
+  const d=D[q-1],row=k=>`<div class="r">${[[2,'بله'],[1,'تا حدی'],[0,'نه'],[null,'نمی‌دانم']].map(([v,t])=>`<button class="${draft[k]===v?'on':''}" onclick="choose('${k}',${v})">${t}</button>`).join('')}</div>`;
+  let h=`<h1>پرسش ${fa(q)} از ۴۰</h1><div class="bar"><i style="width:${q*2.5}%"></i></div>`;
+  h+=S.show?`${card(q)}<div class="c"><b>در آموزش والدین</b><br>${d[4]}</div>`:
+  `<div class="c"><b>لازم داریم؟</b> ${d[0]}${row('need')}<b>می‌توانیم؟</b> ${d[1]}${row('can')}<textarea id="note" oninput="draft.note=this.value" maxlength="300" placeholder="نکتهٔ ناشناس (اختیاری؛ نام ننویس)">${esc(draft.note)}</textarea>
+  <button class="p" onclick="vote()" ${draft.need===undefined||draft.can===undefined?'disabled style="opacity:.4"':''}>${draft.saved||S.mine?'ثبت دوباره':'ثبت رأی'}</button>${draft.saved?'<small>ثبت شد ✓</small>':''}</div>`;
+  h+=`<div class="c">رأی داده‌اند: ${fa(S.voted)} از ${fa(S.size)}</div>`;
+  if(S.admin)h+=`<div class="r">${q>1?`<button onclick="set({cur:${q-1},show:false})">قبلی</button>`:''}<button onclick="set({show:${!S.show}})">${S.show?'رأی دوباره':'نمایش نتیجه'}</button><button class="p" onclick="set({cur:${q+1},show:false})">${q<40?'بعدی':'پایان'}</button></div>`;
+  return h;
+}
+function render(){
+  $('app').innerHTML=(S.admin||S.cur>40?`<div class="r no"><button class="${view=='live'?'on':''}" onclick="view='live';render()">جلسه</button><button class="${view=='sum'?'on':''}" onclick="view='sum';render()">نتایج</button>${S.admin?'<button onclick="confirm(\'همهٔ رأی‌ها پاک شود؟\')&&run(\'reset\')">شروع از نو</button>':''}</div>`:'')+(view=='sum'?summary():live());
+}
+(async()=>{if(!code||!await run())login();else render();setInterval(async()=>{if(S&&!busy){busy=1;await run();busy=0}},3000)})();
+</script>
